@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import nodemailer from "nodemailer";
 import { siteConfig } from "@/lib/config";
+import { clientIp, isRateLimited } from "@/lib/rate-limit";
 
 const AUDIENCE_LABELS: Record<string, string> = {
   zzp: "ZZP",
@@ -25,6 +26,16 @@ type ContactPayload = {
   company?: string;
 };
 
+/** Maximale lengtes; het formulier kan ook zonder de browser worden aangeroepen. */
+const LIMITS = { name: 100, email: 254, phone: 40, message: 5000 } as const;
+
+/** Alleen letters, spaties en gangbare leestekens: veilig om terug te mailen. */
+const PLAIN_NAME = /^[\p{L}\p{M}' .-]{1,60}$/u;
+
+function asText(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -41,12 +52,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Ongeldige aanvraag" }, { status: 400 });
   }
 
-  const name = payload.name?.trim() ?? "";
-  const email = payload.email?.trim() ?? "";
-  const phone = payload.phone?.trim() ?? "";
-  const message = payload.message?.trim() ?? "";
-  const audience = AUDIENCE_LABELS[payload.audience ?? ""] ?? "Onbekend";
-  const plan = PLAN_LABELS[payload.plan ?? ""] ?? "Nog geen voorkeur";
+  if (!payload || typeof payload !== "object") {
+    return NextResponse.json({ error: "Ongeldige aanvraag" }, { status: 400 });
+  }
+
+  // Naam en telefoon komen in mailheaders en -regels: altijd op één regel.
+  const name = asText(payload.name).replace(/\s+/g, " ");
+  const email = asText(payload.email);
+  const phone = asText(payload.phone).replace(/\s+/g, " ");
+  const message = asText(payload.message);
+  const planKey = asText(payload.plan);
+  const audience = AUDIENCE_LABELS[asText(payload.audience)] ?? "Onbekend";
+  const plan = PLAN_LABELS[planKey] ?? "Nog geen voorkeur";
 
   // Honeypot gevuld: door een bot ingevuld, doe alsof het gelukt is
   if (payload.company) {
@@ -56,13 +73,34 @@ export async function POST(request: Request) {
   if (!name || !email || !message) {
     return NextResponse.json(
       { error: "Vul naam, e-mail en bericht in" },
-      { status: 400 },
+      { status: 400 }
     );
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (
+    email.length > LIMITS.email ||
+    !/^[^\s@<>"',;]+@[^\s@<>"',;]+\.[^\s@<>"',;]+$/.test(email)
+  ) {
     return NextResponse.json(
       { error: "Vul een geldig e-mailadres in" },
-      { status: 400 },
+      { status: 400 }
+    );
+  }
+  if (
+    name.length > LIMITS.name ||
+    phone.length > LIMITS.phone ||
+    message.length > LIMITS.message
+  ) {
+    return NextResponse.json(
+      { error: "Een van de velden is te lang" },
+      { status: 400 }
+    );
+  }
+
+  // Maximaal vijf berichten per tien minuten vanaf één adres.
+  if (isRateLimited(`contact:${clientIp(request.headers)}`)) {
+    return NextResponse.json(
+      { error: "Te veel berichten achter elkaar, probeer het later opnieuw" },
+      { status: 429 }
     );
   }
 
@@ -71,7 +109,7 @@ export async function POST(request: Request) {
     console.error("Contactformulier: SMTP-omgevingsvariabelen ontbreken");
     return NextResponse.json(
       { error: "Versturen is tijdelijk niet mogelijk" },
-      { status: 500 },
+      { status: 500 }
     );
   }
 
@@ -97,20 +135,23 @@ export async function POST(request: Request) {
 
   try {
     await transporter.sendMail({
-      from: `"${siteConfig.name} website" <${from}>`,
+      from: { name: `${siteConfig.name} website`, address: from },
       to: siteConfig.contact.email,
-      replyTo: `"${name}" <${email}>`,
-      subject: `Nieuwe aanvraag via de website — ${name}${PLAN_LABELS[payload.plan ?? ""] ? ` (${plan})` : ""}`,
+      replyTo: { name, address: email },
+      subject: `Nieuwe aanvraag via de website — ${name}${PLAN_LABELS[planKey] ? ` (${plan})` : ""}`,
       text: lines.join("\n"),
       html: lines.map((l) => escapeHtml(l) || "<br>").join("<br>"),
     });
 
     await transporter.sendMail({
-      from: `"${siteConfig.name}" <${from}>`,
+      from: { name: siteConfig.name, address: from },
       to: email,
       subject: `We hebben je bericht ontvangen — ${siteConfig.name}`,
       text: [
-        `Beste ${name},`,
+        // Deze mail gaat naar een adres dat de bezoeker zelf opgaf. Alleen een
+        // gewone naam komt erin terug, zodat het formulier niet te gebruiken
+        // is om eigen tekst of links naar anderen te laten mailen.
+        PLAIN_NAME.test(name) ? `Beste ${name},` : "Beste lezer,",
         "",
         "Bedankt voor je bericht. We nemen binnen 24 uur contact met je op om een kennismakingsgesprek in te plannen.",
         "",
@@ -124,7 +165,7 @@ export async function POST(request: Request) {
     console.error("Contactformulier: versturen mislukt", err);
     return NextResponse.json(
       { error: "Versturen is niet gelukt, probeer het later opnieuw" },
-      { status: 502 },
+      { status: 502 }
     );
   }
 
