@@ -1,3 +1,4 @@
+import { serializeJsonLd } from "@/lib/json-ld";
 import { BlogShowcase } from "@/components/blog-showcase";
 import { FAQ } from "@/components/faq";
 import { FeatureCards } from "@/components/feature-cards";
@@ -36,7 +37,7 @@ export default async function HomePage(): Promise<ReactNode> {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
       <main id="main-content" className="flex-1">
         <Hero />
@@ -45,9 +46,7 @@ export default async function HomePage(): Promise<ReactNode> {
         <Principles />
         <Stats />
         <Services />
-        {features.testimonialsSection && (
-          <TestimonialsSlider members={teams} />
-        )}
+        {features.testimonialsSection && <TestimonialsSlider members={teams} />}
         <Pricing />
         <FAQ />
         {features.blogSection && <BlogShowcase articles={blogs} />}

@@ -1,3 +1,4 @@
+import { serializeJsonLd } from "@/lib/json-ld";
 import { Footer } from "@/components/footer";
 import { FinalCTA } from "@/components/final-cta";
 import { Stats } from "@/components/stats";
@@ -5,7 +6,11 @@ import { siteConfig } from "@/lib/config";
 import { createMetadata } from "@/lib/metadata";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { HoofddorpFAQ, HoofddorpIntro, HoofddorpMap } from "./components/hoofddorp";
+import {
+  HoofddorpFAQ,
+  HoofddorpIntro,
+  HoofddorpMap,
+} from "./components/hoofddorp";
 import { hoofddorpFaqs } from "./faq-data";
 
 export const metadata: Metadata = createMetadata({
@@ -30,7 +35,7 @@ const jsonLd = {
       priceRange: "€€",
       openingHours: "Mo-Fr 09:00-17:30",
       hasMap: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-        `${siteConfig.name}, ${siteConfig.street}, ${siteConfig.zipCode} ${siteConfig.city}`,
+        `${siteConfig.name}, ${siteConfig.street}, ${siteConfig.zipCode} ${siteConfig.city}`
       )}`,
       address: {
         "@type": "PostalAddress",
@@ -90,7 +95,7 @@ export default function BoekhouderHoofddorpPage(): ReactNode {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
       <main id="main-content" className="flex-1">
         <HoofddorpIntro />

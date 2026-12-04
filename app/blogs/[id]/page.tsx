@@ -1,3 +1,4 @@
+import { serializeJsonLd } from "@/lib/json-ld";
 import { BlogArticleContent } from "@/components/blog-article-content";
 import { BlogAuthor } from "@/components/blog-author";
 import { BlogRelated } from "@/components/blog-related";
@@ -80,7 +81,7 @@ export default async function BlogPostPage({
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
       <main id="main-content" className="flex-1">
         <article className="relative w-full bg-background py-24 sm:py-32">
